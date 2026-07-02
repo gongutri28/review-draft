@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ScholarForge Free | Personal Academic Drafting</title>
+  <style>
+    *{box-sizing:border-box}body{font-family:Inter,Arial,sans-serif;margin:0;background:#f6f8fc;color:#111827}header{background:linear-gradient(135deg,#183b7a,#2563eb);color:#fff;padding:42px 22px;text-align:center}header h1{font-size:42px;margin:0 0 10px}header p{font-size:18px;max-width:850px;margin:0 auto}.wrap{max-width:1150px;margin:28px auto;padding:0 18px}.grid{display:grid;grid-template-columns:390px 1fr;gap:22px}.card{background:#fff;border-radius:18px;padding:22px;box-shadow:0 14px 38px rgba(15,23,42,.08);border:1px solid #e5e7eb}label{font-weight:800;display:block;margin:14px 0 7px}input,select,textarea{width:100%;padding:13px;border:1px solid #d1d5db;border-radius:12px;font-size:15px;background:#fff}textarea{min-height:80px}button{border:0;border-radius:12px;padding:13px 16px;font-weight:800;cursor:pointer;margin:10px 8px 0 0}button.primary{background:#1d4ed8;color:#fff}button.secondary{background:#e5e7eb;color:#111827}button.green{background:#15803d;color:#fff}.note{background:#eff6ff;border-left:5px solid #2563eb;padding:12px;border-radius:10px;margin:12px 0;color:#1e3a8a}.warn{background:#fff7ed;border-left:5px solid #f97316;padding:12px;border-radius:10px;margin:12px 0;color:#7c2d12}.small{font-size:13px;color:#6b7280}.output{white-space:pre-wrap;line-height:1.68;font-size:15.5px}.refs{max-height:250px;overflow:auto;background:#f9fafb;padding:12px;border-radius:12px;border:1px solid #e5e7eb}.ref-item{padding:8px 0;border-bottom:1px solid #e5e7eb}.toolbar{position:sticky;top:0;background:#fff;padding-bottom:10px;border-bottom:1px solid #e5e7eb;margin-bottom:10px}h2,h3{color:#1e3a8a}@media(max-width:900px){.grid{grid-template-columns:1fr}header h1{font-size:32px}}
+  </style>
+</head>
+<body>
+  <header>
+    <h1>ScholarForge Free</h1>
+    <p>Free personal-use academic drafting workspace. Searches OpenAlex for DOI-backed literature and generates an editable structured draft in your browser.</p>
+  </header>
+  <main class="wrap">
+    <div class="grid">
+      <section class="card">
+        <h2>Manuscript Setup</h2>
+        <div class="warn"><b>Important:</b> This free version drafts with a structured template. It is not a substitute for expert writing, source reading, or journal submission checks.</div>
+        <label>Paper Title</label>
+        <input id="title" value="Groundwater Recharge Techniques and Depletion Mitigation: A Review of Scientific and Policy Interventions" />
+        <label>Article Type</label>
+        <select id="type">
+          <option>Review Paper</option><option>Systematic Review</option><option>Critical Review</option><option>Book Chapter</option><option>Editorial</option><option>Perspective</option>
+        </select>
+        <label>Publisher Format</label>
+        <select id="format">
+          <option>Elsevier</option><option>ACS</option><option>RSC</option><option>Wiley</option><option>Springer</option><option>Nature</option><option>Taylor & Francis</option><option>MDPI</option>
+        </select>
+        <label>Word Count Target</label>
+        <input id="words" type="number" value="6000" min="1000" max="25000" />
+        <label>References Wanted</label>
+        <input id="refCount" type="number" value="120" min="20" max="200" />
+        <label>Tables</label>
+        <input id="tables" type="number" value="4" min="0" max="20" />
+        <label>Figures</label>
+        <input id="figures" type="number" value="4" min="0" max="20" />
+        <label>Keywords / Search Terms</label>
+        <textarea id="keywords">groundwater recharge, aquifer depletion, managed aquifer recharge, water policy, groundwater sustainability</textarea>
+        <button class="primary" onclick="searchRefs()">1. Search DOI References</button>
+        <button class="green" onclick="generateDraft()">2. Generate Draft</button>
+        <button class="secondary" onclick="clearAll()">Clear</button>
+        <div class="note" id="status">Ready.</div>
+        <h3>Verified References</h3>
+        <div class="refs" id="refs">No references searched yet.</div>
+      </section>
+      <section class="card">
+        <div class="toolbar">
+          <h2>Generated Draft</h2>
+          <button class="secondary" onclick="copyDraft()">Copy Draft</button>
+          <button class="secondary" onclick="downloadTxt()">Download TXT</button>
+          <button class="secondary" onclick="downloadDoc()">Download Word-Compatible DOC</button>
+        </div>
+        <div id="draft" class="output">Click “Search DOI References”, then “Generate Draft”.</div>
+      </section>
+    </div>
+  </main>
+<script>
+let references=[];
+function clean(s){return (s||'').replace(/[<>]/g,'').trim()}
+function authorship(work){const a=work.authorships||[];if(!a.length)return 'Unknown';return a.slice(0,3).map(x=>x.author?.display_name).filter(Boolean).join(', ')+(a.length>3?' et al.':'')}
+function year(work){return work.publication_year||'n.d.'}
+function doi(work){return work.doi?work.doi.replace('https://doi.org/',''):''}
+function source(work){return work.primary_location?.source?.display_name || work.host_venue?.display_name || 'Unknown source'}
+async function searchRefs(){
+  const title=clean(document.getElementById('title').value); const keywords=clean(document.getElementById('keywords').value); const n=Math.min(parseInt(document.getElementById('refCount').value)||50,200);
+  const query=encodeURIComponent(title+' '+keywords); document.getElementById('status').innerHTML='Searching OpenAlex for DOI-backed references...';
+  try{
+    const url=`https://api.openalex.org/works?search=${query}&filter=has_doi:true&per-page=${Math.min(n,200)}&sort=cited_by_count:desc`;
+    const res=await fetch(url); const data=await res.json();
+    references=(data.results||[]).filter(w=>w.doi).slice(0,n).map((w,i)=>({
+      id:i+1,title:w.display_name||'Untitled',authors:authorship(w),year:year(w),source:source(w),doi:doi(w),cited:w.cited_by_count||0
+    }));
+    renderRefs(); document.getElementById('status').innerHTML=`Found ${references.length} DOI-backed references from OpenAlex.`;
+  }catch(e){document.getElementById('status').innerHTML='Reference search failed. Check internet connection, then retry.';}
+}
+function renderRefs(){
+  const box=document.getElementById('refs');
+  if(!references.length){box.innerHTML='No DOI-backed references found yet.';return;}
+  box.innerHTML=references.map(r=>`<div class="ref-item"><b>[${r.id}] ${r.title}</b><br>${r.authors}. <i>${r.source}</i>, ${r.year}. DOI: ${r.doi}</div>`).join('');
+}
+function cite(n=3){
+  if(!references.length)return '[citation needed]';
+  let ids=[]; for(let i=0;i<n;i++){ids.push(Math.floor(Math.random()*references.length)+1)}
+  ids=[...new Set(ids)].sort((a,b)=>a-b); return '['+ids.join(', ')+']';
+}
+function section(title, paras){return `\n\n${title}\n${'-'.repeat(title.length)}\n`+paras.join('\n\n')}
+function generateTables(n){let out=''; for(let i=1;i<=n;i++){out+=`\nTable ${i}. Suggested table: ${['Summary of major studies','Comparison of methods and applications','Advantages, limitations, and research gaps','Policy and implementation framework','Future research priorities'][((i-1)%5)]}.\nColumns: Theme | Representative studies | Key finding | Limitation | Research gap.\n`}return out}
+function generateFigures(n){let out=''; for(let i=1;i<=n;i++){out+=`\nFigure ${i}. Suggested figure: ${['Conceptual framework','Methodological workflow','Mechanistic pathway','Publication/research trend','Future roadmap'][((i-1)%5)]}.\nCaption draft: Schematic representation of the major concepts, mechanisms, and research directions discussed in this manuscript.\n`}return out}
+function refsText(){return references.map(r=>`[${r.id}] ${r.authors}. ${r.title}. ${r.source}. ${r.year}. DOI: ${r.doi}.`).join('\n')}
+function generateDraft(){
+  const title=clean(document.getElementById('title').value); const type=document.getElementById('type').value; const format=document.getElementById('format').value; const words=document.getElementById('words').value; const t=parseInt(document.getElementById('tables').value)||0; const f=parseInt(document.getElementById('figures').value)||0;
+  let draft=`${title}\n\nArticle type: ${type}\nTarget format: ${format}\nTarget length: approximately ${words} words\n\nAbstract\n--------\nThis manuscript provides a structured scholarly synthesis of ${title.toLowerCase()}. The review maps the conceptual foundations, current evidence, methodological approaches, implementation challenges, and future research priorities of the field. The available literature indicates that the topic is shaped by interacting scientific, technical, institutional, and policy factors ${cite(3)}. Particular attention is given to evidence quality, reproducibility, knowledge gaps, and translational relevance for research and practice ${cite(3)}.\n\nKeywords: ${clean(document.getElementById('keywords').value)}\n`;
+  draft+=section('1. Introduction',[`The subject of ${title.toLowerCase()} has become increasingly important because it connects fundamental research with practical decision-making. Recent scholarly work shows that progress in this field depends not only on technical innovation but also on evidence synthesis, methodological transparency, and context-specific implementation ${cite(3)}. A high-quality review should therefore move beyond description and critically evaluate how evidence has accumulated, where findings converge, and where unresolved uncertainties remain.`, `This ${type.toLowerCase()} is designed to provide a publication-oriented foundation for further development. It organizes the literature into major themes, highlights methodological strengths and weaknesses, and identifies research gaps that can support future empirical, theoretical, and policy-oriented work ${cite(3)}.`]);
+  draft+=section('2. Search Strategy and Evidence Base',[`For a rigorous final manuscript, the literature search should be expanded across databases such as OpenAlex, Crossref, PubMed, Scopus, Web of Science, and Semantic Scholar. Records should be screened for relevance, DOI availability, publication type, methodological quality, and duplication. The present free draft uses DOI-backed OpenAlex records as a starting reference base ${cite(3)}.`, `In the final version, inclusion and exclusion criteria should be explicitly stated. A systematic review should include search strings, date ranges, database names, screening stages, eligibility criteria, and, where appropriate, a PRISMA flow diagram ${cite(3)}.`]);
+  draft+=section('3. Current State of Knowledge',[`The existing literature suggests that the field is multidisciplinary, with contributions from scientific, technological, environmental, social, and policy domains. This diversity is valuable, but it also creates fragmentation in terminology, metrics, and methodological assumptions ${cite(3)}. A major task for the review is therefore to integrate findings across subfields without oversimplifying important contextual differences.`, `Several studies emphasize mechanisms, performance indicators, and implementation barriers. However, many publications remain case-specific, making cross-study comparison difficult. Future work should standardize reporting practices and develop comparative frameworks that allow stronger generalization across contexts ${cite(3)}.`]);
+  draft+=section('4. Methodological and Technical Considerations',[`Methodological quality is central to the credibility of any review. Studies should be compared in terms of design, data source, sample size, analytical method, validation strategy, and uncertainty treatment ${cite(3)}. Where quantitative evidence is insufficient for meta-analysis, qualitative thematic synthesis can still identify patterns, contradictions, and underexplored areas.`, `A strong manuscript should avoid citation lumping. Instead, each major claim should be linked to the most relevant supporting studies. This improves transparency and helps readers distinguish between well-established conclusions and emerging hypotheses ${cite(3)}.`]);
+  draft+=section('5. Applications and Practical Relevance',[`The practical significance of this topic lies in its ability to inform research planning, technological development, institutional decision-making, and policy implementation. Application-focused studies show that success depends on local context, data availability, governance capacity, and long-term monitoring ${cite(3)}.`, `For book chapters and review papers, this section can be expanded with case studies, comparative tables, and field-specific examples. Each application should be evaluated according to effectiveness, scalability, limitations, and future improvement pathways ${cite(3)}.`]);
+  draft+=section('6. Challenges and Research Gaps',[`Despite growing interest, several challenges remain unresolved. These include inconsistent terminology, limited long-term evidence, insufficient comparative analysis, lack of standardized performance indicators, and weak integration between scientific evidence and policy translation ${cite(3)}.`, `Important research gaps include the need for longitudinal studies, better interdisciplinary models, improved data transparency, more robust evaluation metrics, and stronger links between theoretical frameworks and field-level implementation ${cite(3)}.`]);
+  draft+=section('7. Future Perspectives',[`Future research should prioritize reproducible methods, open data, interdisciplinary synthesis, and stronger mechanisms for translating evidence into practice. Emerging computational tools can support literature mapping, evidence extraction, and citation verification, but expert interpretation remains essential ${cite(3)}.`, `The next generation of scholarship should combine critical review with actionable frameworks. Instead of merely summarizing prior work, future manuscripts should propose design principles, decision pathways, and testable hypotheses that can move the field forward ${cite(3)}.`]);
+  draft+=section('8. Conclusion',[`This draft provides a structured foundation for a full ${type.toLowerCase()} on ${title.toLowerCase()}. The literature indicates that the field is active, multidisciplinary, and practically relevant, but also affected by fragmentation and methodological inconsistency ${cite(3)}. A publishable final manuscript should strengthen the evidence base, refine the critical argument, replace generic claims with source-specific discussion, and ensure that every citation is verified against the original article.`]);
+  draft+=`\n\nTables and Figures Plan\n-----------------------\n${generateTables(t)}\n${generateFigures(f)}\n\nReferences\n----------\n${refsText() || 'No verified references loaded. Click Search DOI References first.'}\n`;
+  document.getElementById('draft').textContent=draft; document.getElementById('status').innerHTML='Draft generated. Edit carefully before academic use.';
+}
+function copyDraft(){navigator.clipboard.writeText(document.getElementById('draft').textContent);document.getElementById('status').innerHTML='Draft copied.'}
+function downloadTxt(){download('scholarforge_draft.txt',document.getElementById('draft').textContent,'text/plain')}
+function downloadDoc(){download('scholarforge_draft.doc',`<html><body><pre style="white-space:pre-wrap;font-family:Arial">${document.getElementById('draft').textContent.replace(/[&<>]/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[m]))}</pre></body></html>`,'application/msword')}
+function download(filename,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=filename;a.click()}
+function clearAll(){references=[];renderRefs();document.getElementById('draft').textContent='Click “Search DOI References”, then “Generate Draft”.';document.getElementById('status').innerHTML='Cleared.'}
+</script>
+</body>
+</html>
